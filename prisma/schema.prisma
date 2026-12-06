@@ -1,0 +1,444 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GlobalRole {
+  ADMIN
+  USER
+}
+
+enum ProjectRole {
+  PROJECT_MANAGER
+  TEAM_MEMBER
+  VIEWER
+}
+
+enum ProjectStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum PhaseStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  UNDER_REVIEW
+  COMPLETED
+}
+
+enum MilestoneStatus {
+  UPCOMING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum RiskSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum RiskStatus {
+  IDENTIFIED
+  MITIGATING
+  MONITORING
+  RESOLVED
+  OCCURRED
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  DEADLINE_UPCOMING
+  TASK_OVERDUE
+  PHASE_APPROVED
+  MILESTONE_UPCOMING
+  CRITICAL_RISK
+  BUDGET_OVERRUN
+  GENERAL
+}
+
+model User {
+  id                  String          @id @default(cuid())
+  name                String
+  email               String          @unique
+  passwordHash        String
+  globalRole          GlobalRole      @default(USER)
+  jobTitle            String?         @default("Software Engineer")
+  weeklyCapacityHours Float           @default(40)
+  avatarUrl           String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  managedProjects     Project[]       @relation("ProjectManager")
+  memberships         ProjectMember[]
+  assignedTasks       Task[]          @relation("TaskAssignee")
+  ownedWbsNodes       WBSNode[]       @relation("WBSOwner")
+  ownedMilestones     Milestone[]     @relation("MilestoneOwner")
+  ownedRisks          Risk[]          @relation("RiskOwner")
+  recordedExpenses    Expense[]       @relation("ExpenseRecorder")
+  taskComments        TaskComment[]
+  activityLogs        ActivityLog[]
+  notifications       Notification[]
+
+  @@index([email])
+}
+
+model SDLCMethodology {
+  id          String    @id @default(cuid())
+  key         String    @unique // WATERFALL, AGILE, SPIRAL, V_MODEL, ITERATIVE
+  name        String
+  description String
+  isIterative Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  projects    Project[]
+}
+
+model Project {
+  id              String          @id @default(cuid())
+  name            String
+  description     String
+  objectives      String?
+  scope           String?
+  startDate       DateTime
+  expectedEndDate DateTime
+  actualEndDate   DateTime?
+  estimatedBudget Decimal         @default(0) @db.Decimal(14, 2)
+  currency        String          @default("INR")
+  priority        Priority        @default(MEDIUM)
+  status          ProjectStatus   @default(NOT_STARTED)
+  progress        Float           @default(0)
+  isArchived      Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  methodologyId   String
+  methodology     SDLCMethodology @relation(fields: [methodologyId], references: [id])
+  managerId       String
+  manager         User            @relation("ProjectManager", fields: [managerId], references: [id])
+
+  members         ProjectMember[]
+  phases          SDLCPhase[]
+  wbsNodes        WBSNode[]
+  tasks           Task[]
+  milestones      Milestone[]
+  risks           Risk[]
+  expenses        Expense[]
+  pertActivities  PERTActivity[]
+  activityLogs    ActivityLog[]
+  notifications   Notification[]
+
+  @@index([managerId])
+  @@index([methodologyId])
+  @@index([status])
+}
+
+model ProjectMember {
+  id                    String      @id @default(cuid())
+  projectId             String
+  userId                String
+  role                  ProjectRole @default(TEAM_MEMBER)
+  responsibilities      String?
+  allocatedHoursPerWeek Float       @default(40)
+  joinedAt              DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  project               Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user                  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model SDLCPhase {
+  id                   String            @id @default(cuid())
+  projectId            String
+  name                 String
+  description          String?
+  orderIndex           Int
+  iterationNumber      Int               @default(1)
+  startDate            DateTime?
+  endDate              DateTime?
+  deliverables         String?
+  status               PhaseStatus       @default(NOT_STARTED)
+  approvalStatus       ApprovalStatus    @default(PENDING)
+  approvalGateRequired Boolean           @default(false)
+  completionPercentage Float             @default(0)
+  assignedMemberIds    String[]          @default([])
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  project              Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  wbsNodes             WBSNode[]
+  tasks                Task[]
+  milestones           Milestone[]
+  dependencies         PhaseDependency[] @relation("PhasePredecessors")
+  dependents           PhaseDependency[] @relation("PhaseDependents")
+
+  @@index([projectId, orderIndex])
+}
+
+model PhaseDependency {
+  id            String    @id @default(cuid())
+  phaseId       String
+  predecessorId String
+  createdAt     DateTime  @default(now())
+
+  phase         SDLCPhase @relation("PhasePredecessors", fields: [phaseId], references: [id], onDelete: Cascade)
+  predecessor   SDLCPhase @relation("PhaseDependents", fields: [predecessorId], references: [id], onDelete: Cascade)
+
+  @@unique([phaseId, predecessorId])
+}
+
+model WBSNode {
+  id                   String     @id @default(cuid())
+  projectId            String
+  parentId             String?
+  sdlcPhaseId          String?
+  ownerId              String?
+  wbsCode              String
+  title                String
+  description          String?
+  level                Int        @default(1)
+  sortOrder            Int        @default(0)
+  estimatedHours       Float      @default(0)
+  estimatedCost        Decimal    @default(0) @db.Decimal(14, 2)
+  deadline             DateTime?
+  completionPercentage Float      @default(0)
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  project              Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent               WBSNode?   @relation("WBSHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children             WBSNode[]  @relation("WBSHierarchy")
+  sdlcPhase            SDLCPhase? @relation(fields: [sdlcPhaseId], references: [id], onDelete: SetNull)
+  owner                User?      @relation("WBSOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tasks                Task[]
+
+  @@index([projectId, parentId])
+  @@index([sdlcPhaseId])
+}
+
+model Task {
+  id                   String           @id @default(cuid())
+  projectId            String
+  sdlcPhaseId          String?
+  wbsNodeId            String?
+  assigneeId           String?
+  title                String
+  description          String?
+  priority             Priority         @default(MEDIUM)
+  status               TaskStatus       @default(TODO)
+  startDate            DateTime?
+  dueDate              DateTime?
+  estimatedHours       Float            @default(0)
+  actualHours          Float            @default(0)
+  completionPercentage Float            @default(0)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  project              Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sdlcPhase            SDLCPhase?       @relation(fields: [sdlcPhaseId], references: [id], onDelete: SetNull)
+  wbsNode              WBSNode?         @relation(fields: [wbsNodeId], references: [id], onDelete: SetNull)
+  assignee             User?            @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  comments             TaskComment[]
+  dependencies         TaskDependency[] @relation("TaskPredecessors")
+  dependents           TaskDependency[] @relation("TaskDependents")
+
+  @@index([projectId, status])
+  @@index([assigneeId])
+  @@index([sdlcPhaseId])
+  @@index([wbsNodeId])
+}
+
+model TaskDependency {
+  id            String   @id @default(cuid())
+  taskId        String
+  predecessorId String
+  createdAt     DateTime @default(now())
+
+  task          Task     @relation("TaskPredecessors", fields: [taskId], references: [id], onDelete: Cascade)
+  predecessor   Task     @relation("TaskDependents", fields: [predecessorId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, predecessorId])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+model Milestone {
+  id           String          @id @default(cuid())
+  projectId    String
+  sdlcPhaseId  String?
+  ownerId      String?
+  name         String
+  description  String?
+  targetDate   DateTime
+  status       MilestoneStatus @default(UPCOMING)
+  deliverables String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sdlcPhase    SDLCPhase?      @relation(fields: [sdlcPhaseId], references: [id], onDelete: SetNull)
+  owner        User?           @relation("MilestoneOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, targetDate])
+}
+
+model Risk {
+  id                 String       @id @default(cuid())
+  projectId          String
+  ownerId            String?
+  code               String
+  title              String
+  description        String?
+  category           String       @default("Technical")
+  probability        Int          @default(3)
+  impact             Int          @default(3)
+  riskScore          Int          @default(9)
+  severity           RiskSeverity @default(MEDIUM)
+  mitigationStrategy String?
+  contingencyPlan    String?
+  status             RiskStatus   @default(IDENTIFIED)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  project            Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner              User?        @relation("RiskOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, severity])
+}
+
+model Expense {
+  id              String   @id @default(cuid())
+  projectId       String
+  recordedById    String?
+  category        String
+  description     String
+  estimatedAmount Decimal  @default(0) @db.Decimal(14, 2)
+  amount          Decimal  @default(0) @db.Decimal(14, 2)
+  expenseDate     DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  recordedBy      User?    @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, category])
+}
+
+model PERTActivity {
+  id             String           @id @default(cuid())
+  projectId      String
+  code           String
+  name           String
+  description    String?
+  optimisticTime Float            @default(1)
+  mostLikelyTime Float            @default(2)
+  pessimisticTime Float           @default(3)
+  expectedTime   Float            @default(2)
+  variance       Float            @default(0)
+  earliestStart  Float            @default(0)
+  earliestFinish Float            @default(0)
+  latestStart    Float            @default(0)
+  latestFinish   Float            @default(0)
+  totalFloat     Float            @default(0)
+  isCritical     Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dependencies   PERTDependency[] @relation("PERTPredecessors")
+  dependents     PERTDependency[] @relation("PERTDependents")
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model PERTDependency {
+  id            String       @id @default(cuid())
+  activityId    String
+  predecessorId String
+  createdAt     DateTime     @default(now())
+
+  activity      PERTActivity @relation("PERTPredecessors", fields: [activityId], references: [id], onDelete: Cascade)
+  predecessor   PERTActivity @relation("PERTDependents", fields: [predecessorId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, predecessorId])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  projectId  String?
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  projectId String?
+  title     String
+  message   String
+  type      NotificationType @default(GENERAL)
+  isRead    Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
