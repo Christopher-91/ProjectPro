@@ -12,12 +12,23 @@ import {
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
-import { Calendar, GripVertical, User } from "lucide-react";
+import { Calendar, GripVertical, Plus, User } from "lucide-react";
 import { useProject } from "@/components/project-context";
 import { cn, formatDate } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -151,11 +162,15 @@ function KanbanColumn({
   label,
   tasks,
   canDrag,
+  isPM,
+  onQuickAdd,
 }: {
   colKey: string;
   label: string;
   tasks: KanbanTask[];
   canDrag: boolean;
+  isPM: boolean;
+  onQuickAdd: (status: KanbanTask["status"]) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: colKey });
 
@@ -168,10 +183,23 @@ function KanbanColumn({
       )}
     >
       <div className="flex items-center justify-between px-1 pb-2.5">
-        <span className="text-xs font-semibold">{label}</span>
-        <Badge variant="secondary" className="text-[10px]">
-          {tasks.length}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold">{label}</span>
+          <Badge variant="secondary" className="text-[10px]">
+            {tasks.length}
+          </Badge>
+        </div>
+        {isPM && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            title={`Add task to ${label}`}
+            onClick={() => onQuickAdd(colKey as KanbanTask["status"])}
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </div>
       <div className="space-y-2.5 flex-1">
         {tasks.map((t) => (
@@ -186,6 +214,9 @@ export default function KanbanPage() {
   const { selectedProjectId, selectedProject, refreshProjects } = useProject();
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
   const [phases, setPhases] = useState<Array<{ id: string; name: string }>>([]);
+  const [wbsNodes, setWbsNodes] = useState<
+    Array<{ id: string; wbsCode: string; title: string }>
+  >([]);
   const [members, setMembers] = useState<Array<{ id: string; name: string }>>(
     []
   );
@@ -195,13 +226,24 @@ export default function KanbanPage() {
   const [phaseFilter, setPhaseFilter] = useState("ALL");
   const [deadlineFilter, setDeadlineFilter] = useState("ALL");
 
+  // Create task dialog state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [newStatus, setNewStatus] = useState<KanbanTask["status"]>("TODO");
+  const [priority, setPriority] = useState("MEDIUM");
+  const [sdlcPhaseId, setSdlcPhaseId] = useState("NONE");
+  const [wbsNodeId, setWbsNodeId] = useState("NONE");
+  const [assigneeId, setAssigneeId] = useState("NONE");
+  const [dueDate, setDueDate] = useState("");
+  const [estimatedHours, setEstimatedHours] = useState("8");
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
   );
 
-  const canDrag =
-    selectedProject?.userRole === "PROJECT_MANAGER" ||
-    selectedProject?.userRole === "TEAM_MEMBER";
+  const isPM = selectedProject?.userRole === "PROJECT_MANAGER";
+  const canDrag = isPM || selectedProject?.userRole === "TEAM_MEMBER";
 
   const loadTasks = useCallback(async () => {
     if (!selectedProjectId) return;
@@ -210,9 +252,52 @@ export default function KanbanPage() {
       const data = await res.json();
       setTasks(data.tasks ?? []);
       setPhases(data.phases ?? []);
+      setWbsNodes(data.wbsNodes ?? []);
       setMembers(data.members ?? []);
     }
   }, [selectedProjectId]);
+
+  const openCreateDialog = (initialStatus: KanbanTask["status"] = "TODO") => {
+    setNewStatus(initialStatus);
+    setTitle("");
+    setDescription("");
+    setPriority("MEDIUM");
+    setSdlcPhaseId("NONE");
+    setWbsNodeId("NONE");
+    setAssigneeId("NONE");
+    setDueDate("");
+    setEstimatedHours("8");
+    setCreateOpen(true);
+  };
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProjectId || !title.trim()) return;
+    const res = await fetch(`/api/projects/${selectedProjectId}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: title.trim(),
+        description: description.trim() || undefined,
+        status: newStatus,
+        priority,
+        sdlcPhaseId: sdlcPhaseId === "NONE" ? null : sdlcPhaseId,
+        wbsNodeId: wbsNodeId === "NONE" ? null : wbsNodeId,
+        assigneeId: assigneeId === "NONE" ? null : assigneeId,
+        dueDate: dueDate || null,
+        estimatedHours: Number(estimatedHours) || 8,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Failed to create task");
+      return;
+    }
+    toast.success("Task created on Kanban board");
+    setCreateOpen(false);
+    await loadTasks();
+    await refreshProjects();
+  };
 
   useEffect(() => {
     loadTasks();
@@ -351,6 +436,13 @@ export default function KanbanPage() {
               <SelectItem value="OVERDUE">Overdue Only</SelectItem>
             </SelectContent>
           </Select>
+
+          {isPM && (
+            <Button size="sm" className="h-8" onClick={() => openCreateDialog("TODO")}>
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              New Task
+            </Button>
+          )}
         </div>
       </div>
 
@@ -363,10 +455,148 @@ export default function KanbanPage() {
               label={col.label}
               tasks={filteredTasks.filter((t) => t.status === col.key)}
               canDrag={canDrag}
+              isPM={isPM}
+              onQuickAdd={openCreateDialog}
             />
           ))}
         </div>
       </DndContext>
+
+      {/* Create Task Dialog */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Task on Kanban Board</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreateTask} className="space-y-3">
+            <div className="space-y-1">
+              <Label>Task Title</Label>
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g., Implement Order Tracking Page"
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Description</Label>
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Column / Status</Label>
+                <Select
+                  value={newStatus}
+                  onValueChange={(v) => setNewStatus(v as KanbanTask["status"])}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="BACKLOG">Backlog</SelectItem>
+                    <SelectItem value="TODO">To Do</SelectItem>
+                    <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
+                    <SelectItem value="UNDER_REVIEW">Under Review</SelectItem>
+                    <SelectItem value="COMPLETED">Completed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Priority</Label>
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="LOW">Low</SelectItem>
+                    <SelectItem value="MEDIUM">Medium</SelectItem>
+                    <SelectItem value="HIGH">High</SelectItem>
+                    <SelectItem value="CRITICAL">Critical</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>SDLC Phase</Label>
+                <Select value={sdlcPhaseId} onValueChange={setSdlcPhaseId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">None</SelectItem>
+                    {phases.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>WBS Work Package</Label>
+                <Select value={wbsNodeId} onValueChange={setWbsNodeId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">None</SelectItem>
+                    {wbsNodes.map((w) => (
+                      <SelectItem key={w.id} value={w.id}>
+                        {w.wbsCode} {w.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Assignee</Label>
+                <Select value={assigneeId} onValueChange={setAssigneeId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">Unassigned</SelectItem>
+                    {members.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Due Date</Label>
+                <Input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <Label>Estimated Hours</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={estimatedHours}
+                  onChange={(e) => setEstimatedHours(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Create Task</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
