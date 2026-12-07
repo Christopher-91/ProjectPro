@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Background,
+  Connection,
   Controls,
   Edge,
   Handle,
@@ -126,19 +127,36 @@ export default function PERTPage() {
   }, [loadPERT]);
 
   const { flowNodes, flowEdges } = useMemo(() => {
-    // Simple layered layout by earliestStart
-    const sorted = [...activities].sort(
-      (a, b) => a.earliestStart - b.earliestStart
-    );
-    const colMap = new Map<number, number>();
-    const flowNodes: Node<AONData>[] = sorted.map((act) => {
-      const layer = Math.round(act.earliestStart / 4);
-      const row = colMap.get(layer) ?? 0;
-      colMap.set(layer, row + 1);
+    // Compute topological depth (column) for clean AON layout
+    const depthMap = new Map<string, number>();
+    const actMap = new Map(activities.map((a) => [a.id, a]));
+    const getDepth = (id: string, seen = new Set<string>()): number => {
+      if (depthMap.has(id)) return depthMap.get(id)!;
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      const act = actMap.get(id);
+      if (!act || act.dependencies.length === 0) {
+        depthMap.set(id, 0);
+        return 0;
+      }
+      const d =
+        1 +
+        Math.max(
+          ...act.dependencies.map((dep) => getDepth(dep.predecessor.id, seen))
+        );
+      depthMap.set(id, d);
+      return d;
+    };
+
+    const rowMap = new Map<number, number>();
+    const flowNodes: Node<AONData>[] = activities.map((act) => {
+      const col = getDepth(act.id);
+      const row = rowMap.get(col) ?? 0;
+      rowMap.set(col, row + 1);
       return {
         id: act.id,
         type: "aon",
-        position: { x: layer * 270, y: row * 155 },
+        position: { x: col * 260, y: row * 165 },
         data: { act },
       };
     });
@@ -202,6 +220,66 @@ export default function PERTPage() {
     }
   };
 
+  const handleConnect = useCallback(
+    async (connection: Connection) => {
+      if (!selectedProjectId || !isPM) return;
+      if (!connection.source || !connection.target) return;
+      const res = await fetch(`/api/projects/${selectedProjectId}/pert`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceId: connection.source,
+          targetId: connection.target,
+          action: "connect",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not connect activities");
+        return;
+      }
+      toast.success("Dependency linked & Critical Path recalculated");
+      await loadPERT();
+    },
+    [selectedProjectId, isPM, loadPERT]
+  );
+
+  const handleEdgeClick = useCallback(
+    async (_event: React.MouseEvent, edge: Edge) => {
+      if (!selectedProjectId || !isPM) return;
+      const res = await fetch(`/api/projects/${selectedProjectId}/pert`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceId: edge.source,
+          targetId: edge.target,
+          action: "disconnect",
+        }),
+      });
+      if (res.ok) {
+        toast.success("Dependency removed & Critical Path recalculated");
+        await loadPERT();
+      }
+    },
+    [selectedProjectId, isPM, loadPERT]
+  );
+
+  const openAddDialog = () => {
+    const used = new Set(activities.map((a) => a.code.toUpperCase()));
+    let nextCode = "A";
+    for (let i = 0; i < 26; i++) {
+      const candidate = String.fromCharCode(65 + i);
+      if (!used.has(candidate)) {
+        nextCode = candidate;
+        break;
+      }
+    }
+    setCode(nextCode);
+    setName("");
+    setSelectedPreds([]);
+    setAddOpen(true);
+  };
+
   if (!selectedProjectId) {
     return (
       <Card className="p-8 text-center text-sm text-muted-foreground">
@@ -223,7 +301,7 @@ export default function PERTPage() {
           </p>
         </div>
         {isPM && (
-          <Button size="sm" onClick={() => setAddOpen(true)}>
+          <Button size="sm" onClick={openAddDialog}>
             <Plus className="mr-1.5 h-4 w-4" />
             Add Activity
           </Button>
@@ -278,16 +356,27 @@ export default function PERTPage() {
 
       {/* Activity-on-Node Network Diagram */}
       <Card className="h-[420px] w-full overflow-hidden">
-        <ReactFlow
-          nodes={flowNodes}
-          edges={flowEdges}
-          nodeTypes={nodeTypes}
-          fitView
-          fitViewOptions={{ padding: 0.2 }}
-        >
-          <Background gap={16} size={1} />
-          <Controls />
-        </ReactFlow>
+        {flowNodes.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+            No PERT activities yet. Click &ldquo;Add Activity&rdquo; to build
+            your network diagram.
+          </div>
+        ) : (
+          <ReactFlow
+            key={flowNodes.map((n) => n.id).join("-")}
+            nodes={flowNodes}
+            edges={flowEdges}
+            nodeTypes={nodeTypes}
+            nodesConnectable={isPM}
+            onConnect={handleConnect}
+            onEdgeClick={handleEdgeClick}
+            fitView
+            fitViewOptions={{ padding: 0.2 }}
+          >
+            <Background gap={16} size={1} />
+            <Controls />
+          </ReactFlow>
+        )}
       </Card>
 
       {/* Academic Calculation Table */}

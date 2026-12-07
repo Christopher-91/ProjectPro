@@ -114,10 +114,21 @@ export async function POST(
       );
     }
 
+    const normalizedCode = parsed.data.code.toUpperCase().trim();
+
     const existing = await prisma.pERTActivity.findMany({
       where: { projectId: id },
       include: { dependencies: true },
     });
+
+    if (existing.some((a) => a.code.toUpperCase() === normalizedCode)) {
+      return NextResponse.json(
+        {
+          error: `Activity code "${normalizedCode}" already exists in this project. Please choose a unique code.`,
+        },
+        { status: 409 }
+      );
+    }
 
     // Validate with new activity before persisting
     const tempId = "__NEW__";
@@ -175,6 +186,93 @@ export async function POST(
 
     const summary = await recalculateAndPersistPERT(id);
     return NextResponse.json({ activity: created, summary }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const { user } = await requireProjectRole(id, [ProjectRole.PROJECT_MANAGER]);
+
+    const body = await req.json();
+    const { sourceId, targetId, action = "connect" } = body as {
+      sourceId: string;
+      targetId: string;
+      action?: "connect" | "disconnect";
+    };
+
+    if (!sourceId || !targetId || sourceId === targetId) {
+      return NextResponse.json(
+        { error: "Valid distinct source and target activities are required" },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.pERTActivity.findMany({
+      where: { projectId: id },
+      include: { dependencies: true },
+    });
+
+    if (action === "connect") {
+      // Validate cycle detection before persisting
+      computePERTandCPM(
+        existing.map((a) => ({
+          id: a.id,
+          code: a.code,
+          name: a.name,
+          optimisticTime: a.optimisticTime,
+          mostLikelyTime: a.mostLikelyTime,
+          pessimisticTime: a.pessimisticTime,
+          predecessorIds:
+            a.id === targetId
+              ? Array.from(
+                  new Set([
+                    ...a.dependencies.map((d) => d.predecessorId),
+                    sourceId,
+                  ])
+                )
+              : a.dependencies.map((d) => d.predecessorId),
+        }))
+      );
+
+      await prisma.pERTDependency.upsert({
+        where: {
+          activityId_predecessorId: {
+            activityId: targetId,
+            predecessorId: sourceId,
+          },
+        },
+        update: {},
+        create: {
+          activityId: targetId,
+          predecessorId: sourceId,
+        },
+      });
+    } else {
+      await prisma.pERTDependency.deleteMany({
+        where: { activityId: targetId, predecessorId: sourceId },
+      });
+    }
+
+    await logActivity(prisma, {
+      projectId: id,
+      userId: user.id,
+      action:
+        action === "connect"
+          ? "PERT_DEPENDENCY_ADDED"
+          : "PERT_DEPENDENCY_REMOVED",
+      entityType: "PERTDependency",
+      entityId: targetId,
+      details: `${action === "connect" ? "Linked" : "Unlinked"} PERT dependency`,
+    });
+
+    const summary = await recalculateAndPersistPERT(id);
+    return NextResponse.json({ success: true, summary });
   } catch (error) {
     return handleApiError(error);
   }
