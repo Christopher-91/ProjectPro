@@ -9,6 +9,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { handleApiError, requireProjectRole } from "@/lib/rbac";
 import { createNotification, logActivity } from "@/lib/activity";
+import { SDLC_TEMPLATES } from "@/lib/sdlc";
+import { recalculateProjectProgress } from "@/lib/progress";
 
 const createPhaseSchema = z.object({
   name: z.string().min(2),
@@ -269,6 +271,131 @@ export async function PATCH(
     });
 
     return NextResponse.json({ phase: updated });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+const switchMethodologySchema = z.object({
+  methodologyKey: z.enum([
+    "WATERFALL",
+    "AGILE",
+    "SPIRAL",
+    "V_MODEL",
+    "ITERATIVE",
+  ]),
+});
+
+export async function PUT(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const { user } = await requireProjectRole(id, [ProjectRole.PROJECT_MANAGER]);
+
+    const body = await req.json();
+    const parsed = switchMethodologySchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid SDLC methodology selected" },
+        { status: 400 }
+      );
+    }
+
+    const template = SDLC_TEMPLATES[parsed.data.methodologyKey];
+    const project = await prisma.project.findUnique({
+      where: { id },
+      select: { id: true, startDate: true, expectedEndDate: true },
+    });
+    if (!project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const methodology = await tx.sDLCMethodology.upsert({
+        where: { key: template.key },
+        update: {
+          name: template.name,
+          description: template.description,
+          isIterative: template.isIterative,
+        },
+        create: {
+          key: template.key,
+          name: template.name,
+          description: template.description,
+          isIterative: template.isIterative,
+        },
+      });
+
+      await tx.project.update({
+        where: { id },
+        data: { methodologyId: methodology.id },
+      });
+
+      // Remove old phases (tasks/milestones/wbs keep SetNull sdlcPhaseId)
+      await tx.sDLCPhase.deleteMany({ where: { projectId: id } });
+
+      const totalDays = Math.max(
+        7,
+        Math.ceil(
+          (project.expectedEndDate.getTime() - project.startDate.getTime()) /
+            (1000 * 60 * 60 * 24)
+        )
+      );
+      const phaseSpan = Math.max(
+        1,
+        Math.floor(totalDays / template.phases.length)
+      );
+
+      let prevPhaseId: string | null = null;
+      for (let i = 0; i < template.phases.length; i++) {
+        const pt = template.phases[i];
+        const pStart = new Date(
+          project.startDate.getTime() + i * phaseSpan * 24 * 60 * 60 * 1000
+        );
+        const pEnd =
+          i === template.phases.length - 1
+            ? project.expectedEndDate
+            : new Date(
+                project.startDate.getTime() +
+                  (i + 1) * phaseSpan * 24 * 60 * 60 * 1000
+              );
+
+        const created = await tx.sDLCPhase.create({
+          data: {
+            projectId: id,
+            name: pt.name,
+            description: pt.description,
+            orderIndex: pt.orderIndex,
+            iterationNumber: pt.iterationNumber,
+            deliverables: pt.deliverables,
+            approvalGateRequired: pt.approvalGateRequired,
+            startDate: pStart,
+            endDate: pEnd,
+          },
+        });
+
+        if (prevPhaseId && !template.isIterative) {
+          await tx.phaseDependency.create({
+            data: { phaseId: created.id, predecessorId: prevPhaseId },
+          });
+        }
+        prevPhaseId = created.id;
+      }
+
+      await recalculateProjectProgress(tx, id);
+      await logActivity(tx, {
+        projectId: id,
+        userId: user.id,
+        action: "SDLC_METHODOLOGY_CHANGED",
+        entityType: "Project",
+        entityId: id,
+        details: `Switched SDLC methodology to ${template.name}`,
+      });
+    });
+
+    return NextResponse.json({ success: true, methodology: template.name });
   } catch (error) {
     return handleApiError(error);
   }

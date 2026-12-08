@@ -30,6 +30,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+const SDLC_MODEL_BUTTONS = [
+  { key: "WATERFALL", label: "Waterfall Model" },
+  { key: "AGILE", label: "Agile Model" },
+  { key: "SPIRAL", label: "Spiral Model" },
+  { key: "V_MODEL", label: "V-Model" },
+  { key: "ITERATIVE", label: "Iterative Model" },
+] as const;
 
 interface SDLCPhaseItem {
   id: string;
@@ -69,7 +87,7 @@ interface SDLCPhaseItem {
 }
 
 export default function SDLCPage() {
-  const { selectedProjectId, selectedProject } = useProject();
+  const { selectedProjectId, selectedProject, refreshProjects } = useProject();
   const [phases, setPhases] = useState<SDLCPhaseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -78,6 +96,11 @@ export default function SDLCPage() {
   const [newDesc, setNewDesc] = useState("");
   const [newIteration, setNewIteration] = useState(1);
   const [newDeliverables, setNewDeliverables] = useState("");
+  const [pendingModel, setPendingModel] = useState<{
+    key: string;
+    label: string;
+  } | null>(null);
+  const [switchingModel, setSwitchingModel] = useState(false);
 
   const loadPhases = useCallback(async () => {
     if (!selectedProjectId) {
@@ -150,6 +173,29 @@ export default function SDLCPage() {
     await loadPhases();
   };
 
+  const handleSwitchModel = async () => {
+    if (!selectedProjectId || !pendingModel) return;
+    setSwitchingModel(true);
+    try {
+      const res = await fetch(`/api/projects/${selectedProjectId}/sdlc`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ methodologyKey: pendingModel.key }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to switch SDLC model");
+        return;
+      }
+      toast.success(`Switched SDLC methodology to ${pendingModel.label}`);
+      setPendingModel(null);
+      await refreshProjects();
+      await loadPhases();
+    } finally {
+      setSwitchingModel(false);
+    }
+  };
+
   const isPM = selectedProject?.userRole === "PROJECT_MANAGER";
   const isIterative = selectedProject?.methodology.isIterative ?? false;
 
@@ -187,6 +233,32 @@ export default function SDLCPage() {
           </Button>
         )}
       </div>
+
+      {/* Separate Buttons for Each SDLC Model */}
+      <Card className="p-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            Select SDLC Methodology:
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {SDLC_MODEL_BUTTONS.map((m) => {
+              const isCurrent = selectedProject?.methodology.key === m.key;
+              return (
+                <Button
+                  key={m.key}
+                  size="sm"
+                  variant={isCurrent ? "default" : "outline"}
+                  disabled={!isPM || isCurrent || switchingModel}
+                  onClick={() => setPendingModel(m)}
+                  className="h-8 text-xs"
+                >
+                  {m.label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
 
       {loading ? (
         <div className="space-y-3">
@@ -570,6 +642,31 @@ export default function SDLCPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Confirm SDLC Methodology Switch */}
+      <AlertDialog
+        open={Boolean(pendingModel)}
+        onOpenChange={(open) => !open && setPendingModel(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Switch to {pendingModel?.label}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This will replace the current project&apos;s SDLC phases with the{" "}
+              <strong>{pendingModel?.label}</strong> lifecycle template.
+              Existing tasks and WBS items will remain in the project.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleSwitchModel}>
+              Switch Methodology
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
