@@ -30,16 +30,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 
 const SDLC_MODEL_BUTTONS = [
   { key: "WATERFALL", label: "Waterfall Model" },
@@ -96,10 +86,6 @@ export default function SDLCPage() {
   const [newDesc, setNewDesc] = useState("");
   const [newIteration, setNewIteration] = useState(1);
   const [newDeliverables, setNewDeliverables] = useState("");
-  const [pendingModel, setPendingModel] = useState<{
-    key: string;
-    label: string;
-  } | null>(null);
   const [switchingModel, setSwitchingModel] = useState(false);
 
   const loadPhases = useCallback(async () => {
@@ -174,22 +160,20 @@ export default function SDLCPage() {
     await loadPhases();
   };
 
-  const handleSwitchModel = async () => {
-    if (!selectedProjectId || !pendingModel) return;
+  const handleSwitchModel = async (modelKey: string) => {
+    if (!selectedProjectId) return;
     setSwitchingModel(true);
     try {
       const res = await fetch(`/api/projects/${selectedProjectId}/sdlc`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ methodologyKey: pendingModel.key }),
+        body: JSON.stringify({ methodologyKey: modelKey }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error ?? "Failed to switch SDLC model");
         return;
       }
-      toast.success(`Switched SDLC methodology to ${pendingModel.label}`);
-      setPendingModel(null);
       await refreshProjects();
       await loadPhases();
     } finally {
@@ -250,7 +234,7 @@ export default function SDLCPage() {
                   size="sm"
                   variant={isCurrent ? "default" : "outline"}
                   disabled={!isPM || isCurrent || switchingModel}
-                  onClick={() => setPendingModel(m)}
+                  onClick={() => handleSwitchModel(m.key)}
                   className="h-8 text-xs"
                 >
                   {m.label}
@@ -862,32 +846,6 @@ export default function SDLCPage() {
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Confirm SDLC Methodology Switch */}
-      <AlertDialog
-        open={Boolean(pendingModel)}
-        onOpenChange={(open) => !open && setPendingModel(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Switch to {pendingModel?.label}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              This switches the active SDLC view to the{" "}
-              <strong>{pendingModel?.label}</strong> lifecycle. Your previous
-              methodology&apos;s phases, approvals, and task progress are
-              preserved in PostgreSQL so you can switch back anytime.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleSwitchModel}>
-              Switch Methodology
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
