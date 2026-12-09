@@ -4,6 +4,7 @@ import {
   NotificationType,
   PhaseStatus,
   ProjectRole,
+  TaskStatus,
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -245,11 +246,25 @@ export async function PATCH(
               : undefined,
           deliverables: parsed.data.deliverables,
           status: parsed.data.status,
+          completionPercentage:
+            parsed.data.status === PhaseStatus.COMPLETED
+              ? 100
+              : parsed.data.status === PhaseStatus.NOT_STARTED
+                ? 0
+                : undefined,
           approvalStatus: parsed.data.approvalStatus,
           approvalGateRequired: parsed.data.approvalGateRequired,
           assignedMemberIds: parsed.data.assignedMemberIds,
         },
       });
+
+      if (parsed.data.status === PhaseStatus.COMPLETED) {
+        await tx.task.updateMany({
+          where: { sdlcPhaseId: existing.id, status: { not: TaskStatus.COMPLETED } },
+          data: { status: TaskStatus.COMPLETED, completionPercentage: 100 },
+        });
+        await recalculateProjectProgress(tx, id);
+      }
 
       if (parsed.data.approvalStatus === ApprovalStatus.APPROVED) {
         const members = await tx.projectMember.findMany({

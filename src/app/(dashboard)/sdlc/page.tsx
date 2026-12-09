@@ -145,6 +145,7 @@ export default function SDLCPage() {
     }
     toast.success(successMsg);
     await loadPhases();
+    await refreshProjects();
   };
 
   const handleAddPhase = async (e: React.FormEvent) => {
