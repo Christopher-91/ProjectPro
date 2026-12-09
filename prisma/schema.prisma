@@ -139,6 +139,7 @@ model Project {
   priority        Priority        @default(MEDIUM)
   status          ProjectStatus   @default(NOT_STARTED)
   progress        Float           @default(0)
+  pertDurationOverride Float?
   isArchived      Boolean         @default(false)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt

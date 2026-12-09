@@ -98,6 +98,10 @@ export default function PERTPage() {
   const [activities, setActivities] = useState<PERTActivityItem[]>([]);
   const [criticalPathCodes, setCriticalPathCodes] = useState<string[]>([]);
   const [projectDuration, setProjectDuration] = useState(0);
+  const [calculatedDuration, setCalculatedDuration] = useState(0);
+  const [isOverridden, setIsOverridden] = useState(false);
+  const [durationDialogOpen, setDurationDialogOpen] = useState(false);
+  const [customDuration, setCustomDuration] = useState("0");
   const [projectVariance, setProjectVariance] = useState(0);
 
   const [addOpen, setAddOpen] = useState(false);
@@ -123,6 +127,8 @@ export default function PERTPage() {
       setActivities(data.activities ?? []);
       setCriticalPathCodes(data.criticalPathCodes ?? []);
       setProjectDuration(data.projectDuration ?? 0);
+      setCalculatedDuration(data.calculatedDuration ?? data.projectDuration ?? 0);
+      setIsOverridden(Boolean(data.isOverridden));
       setProjectVariance(data.projectVariance ?? 0);
     }
   }, [selectedProjectId]);
@@ -269,6 +275,24 @@ export default function PERTPage() {
     [selectedProjectId, isPM, loadPERT]
   );
 
+  const saveCustomDuration = async (val: number | null) => {
+    if (!selectedProjectId) return;
+    const res = await fetch(`/api/projects/${selectedProjectId}/pert`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectDuration: val }),
+    });
+    if (res.ok) {
+      toast.success(
+        val === null
+          ? "Reset to CPM calculated duration"
+          : `Expected Project Duration updated to ${val} days`
+      );
+      setDurationDialogOpen(false);
+      await loadPERT();
+    }
+  };
+
   const openEditDialog = (act: PERTActivityItem) => {
     setEditingAct(act);
     setEditName(act.name);
@@ -348,13 +372,32 @@ export default function PERTPage() {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
-          <CardHeader className="pb-1">
+          <CardHeader className="pb-1 flex flex-row items-center justify-between">
             <CardTitle className="text-xs text-muted-foreground font-medium">
               Expected Project Duration
             </CardTitle>
+            {isPM && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                title="Edit Expected Project Duration"
+                onClick={() => {
+                  setCustomDuration(String(projectDuration));
+                  setDurationDialogOpen(true);
+                }}
+              >
+                <Edit2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
-            {projectDuration} days
+          <CardContent>
+            <div className="text-2xl font-bold">{projectDuration} days</div>
+            {isOverridden && (
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                CPM calculated: {calculatedDuration} days
+              </div>
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -504,6 +547,57 @@ export default function PERTPage() {
           </table>
         </div>
       </Card>
+
+      {/* Edit Expected Project Duration Dialog */}
+      <Dialog open={durationDialogOpen} onOpenChange={setDurationDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Expected Project Duration</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveCustomDuration(Number(customDuration) || 0);
+            }}
+            className="space-y-3"
+          >
+            <div className="space-y-1">
+              <Label>Expected Project Duration (Days)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                min={0}
+                value={customDuration}
+                onChange={(e) => setCustomDuration(e.target.value)}
+                required
+              />
+              <p className="text-[11px] text-muted-foreground">
+                CPM calculated duration from activities: {calculatedDuration}{" "}
+                days
+              </p>
+            </div>
+            <DialogFooter>
+              {isOverridden && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => saveCustomDuration(null)}
+                >
+                  Reset to CPM ({calculatedDuration}d)
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDurationDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Save Duration</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit PERT Activity Dialog */}
       <Dialog

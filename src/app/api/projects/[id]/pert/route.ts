@@ -64,15 +64,21 @@ export async function GET(
     const { id } = await context.params;
     await requireProjectRole(id);
 
-    const activities = await prisma.pERTActivity.findMany({
-      where: { projectId: id },
-      include: {
-        dependencies: {
-          include: { predecessor: { select: { id: true, code: true } } },
+    const [project, activities] = await Promise.all([
+      prisma.project.findUnique({
+        where: { id },
+        select: { pertDurationOverride: true },
+      }),
+      prisma.pERTActivity.findMany({
+        where: { projectId: id },
+        include: {
+          dependencies: {
+            include: { predecessor: { select: { id: true, code: true } } },
+          },
         },
-      },
-      orderBy: { code: "asc" },
-    });
+        orderBy: { code: "asc" },
+      }),
+    ]);
 
     const summary = computePERTandCPM(
       activities.map((a) => ({
@@ -89,7 +95,9 @@ export async function GET(
     return NextResponse.json({
       activities,
       criticalPathCodes: summary.criticalPathCodes,
-      projectDuration: summary.projectDuration,
+      projectDuration: project?.pertDurationOverride ?? summary.projectDuration,
+      calculatedDuration: summary.projectDuration,
+      isOverridden: project?.pertDurationOverride !== null && project?.pertDurationOverride !== undefined,
       projectVariance: summary.projectVariance,
     });
   } catch (error) {
@@ -200,6 +208,30 @@ export async function PATCH(
     const { user } = await requireProjectRole(id, [ProjectRole.PROJECT_MANAGER]);
 
     const body = await req.json();
+
+    // Case 0: Override or reset Expected Project Duration
+    if (body.projectDuration !== undefined) {
+      const val =
+        body.projectDuration === null
+          ? null
+          : Math.max(0, Number(body.projectDuration));
+      await prisma.project.update({
+        where: { id },
+        data: { pertDurationOverride: val },
+      });
+      await logActivity(prisma, {
+        projectId: id,
+        userId: user.id,
+        action: "PERT_DURATION_UPDATED",
+        entityType: "Project",
+        entityId: id,
+        details:
+          val === null
+            ? "Reset Expected Project Duration to CPM calculated value"
+            : `Set Expected Project Duration to ${val} days`,
+      });
+      return NextResponse.json({ success: true, projectDuration: val });
+    }
 
     // Case 1: Edit an existing PERT activity's O/M/P estimates or name
     if (body.activityId) {
