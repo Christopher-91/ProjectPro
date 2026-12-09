@@ -14,7 +14,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Edit2, Plus, Trash2 } from "lucide-react";
 import { useProject } from "@/components/project-context";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -107,6 +107,11 @@ export default function PERTPage() {
   const [mTime, setMTime] = useState("4");
   const [pTime, setPTime] = useState("6");
   const [selectedPreds, setSelectedPreds] = useState<string[]>([]);
+  const [editingAct, setEditingAct] = useState<PERTActivityItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editO, setEditO] = useState("2");
+  const [editM, setEditM] = useState("4");
+  const [editP, setEditP] = useState("6");
 
   const isPM = selectedProject?.userRole === "PROJECT_MANAGER";
 
@@ -264,6 +269,38 @@ export default function PERTPage() {
     [selectedProjectId, isPM, loadPERT]
   );
 
+  const openEditDialog = (act: PERTActivityItem) => {
+    setEditingAct(act);
+    setEditName(act.name);
+    setEditO(String(act.optimisticTime));
+    setEditM(String(act.mostLikelyTime));
+    setEditP(String(act.pessimisticTime));
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProjectId || !editingAct) return;
+    const res = await fetch(`/api/projects/${selectedProjectId}/pert`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        activityId: editingAct.id,
+        name: editName,
+        optimisticTime: Number(editO),
+        mostLikelyTime: Number(editM),
+        pessimisticTime: Number(editP),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Failed to update activity");
+      return;
+    }
+    toast.success("Activity updated & Critical Path recalculated");
+    setEditingAct(null);
+    await loadPERT();
+  };
+
   const openAddDialog = () => {
     const used = new Set(activities.map((a) => a.code.toUpperCase()));
     let nextCode = "A";
@@ -404,7 +441,7 @@ export default function PERTPage() {
                 <th className="p-3 font-medium">LF</th>
                 <th className="p-3 font-medium">Float</th>
                 <th className="p-3 font-medium">Critical</th>
-                {isPM && <th className="p-3 font-medium text-right">Del</th>}
+                {isPM && <th className="p-3 font-medium text-right">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -441,7 +478,16 @@ export default function PERTPage() {
                     )}
                   </td>
                   {isPM && (
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right space-x-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        title="Edit activity estimates"
+                        onClick={() => openEditDialog(a)}
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -458,6 +504,72 @@ export default function PERTPage() {
           </table>
         </div>
       </Card>
+
+      {/* Edit PERT Activity Dialog */}
+      <Dialog
+        open={Boolean(editingAct)}
+        onOpenChange={(open) => !open && setEditingAct(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Edit PERT Activity {editingAct?.code}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveEdit} className="space-y-3">
+            <div className="space-y-1">
+              <Label>Activity Name</Label>
+              <Input
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label>Optimistic (O)</Label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  value={editO}
+                  onChange={(e) => setEditO(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Most Likely (M)</Label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  value={editM}
+                  onChange={(e) => setEditM(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Pessimistic (P)</Label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  value={editP}
+                  onChange={(e) => setEditP(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingAct(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Save &amp; Recalculate</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Add PERT Activity Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

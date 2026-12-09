@@ -200,6 +200,71 @@ export async function PATCH(
     const { user } = await requireProjectRole(id, [ProjectRole.PROJECT_MANAGER]);
 
     const body = await req.json();
+
+    // Case 1: Edit an existing PERT activity's O/M/P estimates or name
+    if (body.activityId) {
+      const { activityId, name, optimisticTime, mostLikelyTime, pessimisticTime } =
+        body as {
+          activityId: string;
+          name?: string;
+          optimisticTime: number;
+          mostLikelyTime: number;
+          pessimisticTime: number;
+        };
+
+      const existing = await prisma.pERTActivity.findMany({
+        where: { projectId: id },
+        include: { dependencies: true },
+      });
+
+      computePERTandCPM(
+        existing.map((a) =>
+          a.id === activityId
+            ? {
+                id: a.id,
+                code: a.code,
+                name: name?.trim() || a.name,
+                optimisticTime: Number(optimisticTime),
+                mostLikelyTime: Number(mostLikelyTime),
+                pessimisticTime: Number(pessimisticTime),
+                predecessorIds: a.dependencies.map((d) => d.predecessorId),
+              }
+            : {
+                id: a.id,
+                code: a.code,
+                name: a.name,
+                optimisticTime: a.optimisticTime,
+                mostLikelyTime: a.mostLikelyTime,
+                pessimisticTime: a.pessimisticTime,
+                predecessorIds: a.dependencies.map((d) => d.predecessorId),
+              }
+        )
+      );
+
+      await prisma.pERTActivity.update({
+        where: { id: activityId },
+        data: {
+          name: name?.trim() || undefined,
+          optimisticTime: Number(optimisticTime),
+          mostLikelyTime: Number(mostLikelyTime),
+          pessimisticTime: Number(pessimisticTime),
+        },
+      });
+
+      await logActivity(prisma, {
+        projectId: id,
+        userId: user.id,
+        action: "PERT_ACTIVITY_UPDATED",
+        entityType: "PERTActivity",
+        entityId: activityId,
+        details: `Updated PERT estimates (O=${optimisticTime}, M=${mostLikelyTime}, P=${pessimisticTime})`,
+      });
+
+      const summary = await recalculateAndPersistPERT(id);
+      return NextResponse.json({ success: true, summary });
+    }
+
+    // Case 2: Connect or disconnect dependency edges
     const { sourceId, targetId, action = "connect" } = body as {
       sourceId: string;
       targetId: string;
