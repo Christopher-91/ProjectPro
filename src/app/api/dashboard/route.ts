@@ -17,6 +17,7 @@ export async function GET(req: Request) {
     const projects = await prisma.project.findMany({
       where: accessFilter,
       include: {
+        methodology: { select: { key: true } },
         phases: { orderBy: { orderIndex: "asc" } },
         tasks: {
           include: { assignee: { select: { id: true, name: true } } },
@@ -94,11 +95,13 @@ export async function GET(req: Request) {
     // 2. SDLC phase completion (for active project or first project)
     const primaryProject = scopedProjects[0] ?? projects[0];
     const sdlcPhaseCompletion =
-      primaryProject?.phases.map((ph) => ({
-        name:
-          ph.name.length > 16 ? `${ph.name.slice(0, 15)}…` : ph.name,
-        completion: Math.round(ph.completionPercentage),
-      })) ?? [];
+      primaryProject?.phases
+        .filter((ph) => ph.methodologyKey === primaryProject.methodology.key)
+        .map((ph) => ({
+          name:
+            ph.name.length > 16 ? `${ph.name.slice(0, 15)}…` : ph.name,
+          completion: Math.round(ph.completionPercentage),
+        })) ?? [];
 
     // 3. Project progress overview
     const projectProgressOverview = projects.map((p) => ({

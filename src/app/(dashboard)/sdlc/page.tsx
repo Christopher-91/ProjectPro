@@ -272,52 +272,265 @@ export default function SDLCPage() {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
                 {isIterative && <RefreshCw className="h-4 w-4 text-primary" />}
-                {isIterative
-                  ? "Iterative & Cyclical Lifecycle Flow"
-                  : "Sequential Phase-Gated Stepper"}
+                {selectedProject?.methodology.key === "V_MODEL"
+                  ? "V-Model: Verification (Left) ↔ Coding (Base) ↔ Validation (Right)"
+                  : selectedProject?.methodology.key === "SPIRAL"
+                    ? "Spiral Model: 4-Quadrant Risk-Driven Cycles"
+                    : selectedProject?.methodology.key === "AGILE"
+                      ? "Agile Scrum Loop & Sprint Increments"
+                      : selectedProject?.methodology.key === "ITERATIVE"
+                        ? "Iterative Incremental Refinement Cycles"
+                        : "Waterfall Model: Cascading Phase-Gated Flow"}
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {isIterative ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {phases.map((ph, idx) => (
-                    <div
-                      key={ph.id}
-                      onClick={() => toggleExpand(ph.id)}
-                      className={cn(
-                        "relative rounded-lg border p-3.5 cursor-pointer transition-colors hover:border-primary/60",
-                        ph.status === "COMPLETED"
-                          ? "border-emerald-500/40 bg-emerald-500/5"
-                          : ph.status === "IN_PROGRESS"
-                            ? "border-primary bg-primary/5"
-                            : "border-border bg-card"
-                      )}
-                    >
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
-                        <span>Cycle {ph.iterationNumber}</span>
-                        <Badge variant="outline" className="text-[10px]">
-                          #{idx + 1}
-                        </Badge>
+              {selectedProject?.methodology.key === "V_MODEL" ? (
+                <div className="space-y-3">
+                  {/* Top pairs: Left (Verification) <---> Right (Validation) */}
+                  {[0, 1, 2].map((rowIdx) => {
+                    const leftPhase = phases[rowIdx];
+                    const rightPhase = phases[phases.length - 1 - rowIdx];
+                    if (!leftPhase && !rightPhase) return null;
+                    return (
+                      <div
+                        key={rowIdx}
+                        className="grid grid-cols-1 md:grid-cols-11 items-center gap-2"
+                        style={{
+                          paddingLeft: `${rowIdx * 24}px`,
+                          paddingRight: `${rowIdx * 24}px`,
+                        }}
+                      >
+                        <div className="md:col-span-4">
+                          {leftPhase && (
+                            <div
+                              onClick={() => toggleExpand(leftPhase.id)}
+                              className={cn(
+                                "rounded-lg border p-3 cursor-pointer hover:border-primary/60",
+                                leftPhase.status === "COMPLETED"
+                                  ? "border-emerald-500/40 bg-emerald-500/5"
+                                  : leftPhase.status === "IN_PROGRESS"
+                                    ? "border-primary bg-primary/5"
+                                    : "border-border bg-card"
+                              )}
+                            >
+                              <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                                Verification • Phase {leftPhase.orderIndex}
+                              </div>
+                              <div className="text-xs font-semibold truncate">
+                                {leftPhase.name}
+                              </div>
+                              <Progress
+                                value={leftPhase.completionPercentage}
+                                className="h-1.5 mt-2"
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div className="hidden md:flex md:col-span-3 items-center justify-center text-[10px] text-muted-foreground">
+                          <div className="w-full border-t border-dashed border-primary/50 text-center pt-1">
+                            verifies / validates
+                          </div>
+                        </div>
+                        <div className="md:col-span-4">
+                          {rightPhase && rightPhase.id !== leftPhase?.id && (
+                            <div
+                              onClick={() => toggleExpand(rightPhase.id)}
+                              className={cn(
+                                "rounded-lg border p-3 cursor-pointer hover:border-primary/60",
+                                rightPhase.status === "COMPLETED"
+                                  ? "border-emerald-500/40 bg-emerald-500/5"
+                                  : rightPhase.status === "IN_PROGRESS"
+                                    ? "border-primary bg-primary/5"
+                                    : "border-border bg-card"
+                              )}
+                            >
+                              <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                                Validation • Phase {rightPhase.orderIndex}
+                              </div>
+                              <div className="text-xs font-semibold truncate">
+                                {rightPhase.name}
+                              </div>
+                              <Progress
+                                value={rightPhase.completionPercentage}
+                                className="h-1.5 mt-2"
+                              />
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs font-semibold line-clamp-1">
-                        {ph.name}
-                      </div>
-                      <div className="mt-2 space-y-1">
-                        <div className="flex justify-between text-[11px]">
-                          <span>{ph.status.replace("_", " ")}</span>
-                          <span>{Math.round(ph.completionPercentage)}%</span>
+                    );
+                  })}
+                  {/* Bottom vertex of V: Coding & Implementation */}
+                  {phases[3] && (
+                    <div className="max-w-xs mx-auto pt-1">
+                      <div
+                        onClick={() => toggleExpand(phases[3].id)}
+                        className="rounded-lg border-2 border-primary/50 bg-primary/5 p-3 text-center cursor-pointer"
+                      >
+                        <div className="text-[10px] font-mono text-primary">
+                          V-Base • Phase {phases[3].orderIndex}
+                        </div>
+                        <div className="text-xs font-semibold">
+                          {phases[3].name}
                         </div>
                         <Progress
-                          value={ph.completionPercentage}
-                          className="h-1.5"
+                          value={phases[3].completionPercentage}
+                          className="h-1.5 mt-2"
                         />
                       </div>
                     </div>
-                  ))}
+                  )}
+                </div>
+              ) : selectedProject?.methodology.key === "SPIRAL" ? (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-center">
+                  {/* 4-Quadrant Spiral Diagram */}
+                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-border p-3 bg-muted/20 text-[11px]">
+                    <div className="rounded border border-border bg-card p-2.5">
+                      <div className="font-semibold text-indigo-600 dark:text-indigo-400">
+                        Q1. Objectives
+                      </div>
+                      <p className="text-muted-foreground text-[10px] mt-0.5">
+                        Define goals, constraints &amp; alternatives
+                      </p>
+                    </div>
+                    <div className="rounded border border-border bg-card p-2.5">
+                      <div className="font-semibold text-amber-600 dark:text-amber-400">
+                        Q2. Risk Analysis
+                      </div>
+                      <p className="text-muted-foreground text-[10px] mt-0.5">
+                        Identify risks &amp; build prototypes
+                      </p>
+                    </div>
+                    <div className="rounded border border-border bg-card p-2.5">
+                      <div className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        Q4. Plan Next Cycle
+                      </div>
+                      <p className="text-muted-foreground text-[10px] mt-0.5">
+                        Review with client &amp; plan next spiral
+                      </p>
+                    </div>
+                    <div className="rounded border border-border bg-card p-2.5">
+                      <div className="font-semibold text-blue-600 dark:text-blue-400">
+                        Q3. Engineering
+                      </div>
+                      <p className="text-muted-foreground text-[10px] mt-0.5">
+                        Develop, integrate &amp; test increment
+                      </p>
+                    </div>
+                  </div>
+                  {/* Spiral Cycles */}
+                  <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {phases.map((ph, idx) => (
+                      <div
+                        key={ph.id}
+                        onClick={() => toggleExpand(ph.id)}
+                        className={cn(
+                          "rounded-lg border p-3.5 cursor-pointer hover:border-primary/60",
+                          ph.status === "COMPLETED"
+                            ? "border-emerald-500/40 bg-emerald-500/5"
+                            : ph.status === "IN_PROGRESS"
+                              ? "border-primary bg-primary/5"
+                              : "border-border bg-card"
+                        )}
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
+                          <span>Spiral Loop {ph.iterationNumber}</span>
+                          <Badge variant="outline" className="text-[10px]">
+                            #{idx + 1}
+                          </Badge>
+                        </div>
+                        <div className="text-xs font-semibold truncate">
+                          {ph.name}
+                        </div>
+                        <div className="mt-2 space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span>{ph.status.replace("_", " ")}</span>
+                            <span>{Math.round(ph.completionPercentage)}%</span>
+                          </div>
+                          <Progress
+                            value={ph.completionPercentage}
+                            className="h-1.5"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : isIterative ? (
+                <div className="space-y-4">
+                  {/* Agile / Iterative Cycle Ribbon */}
+                  <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-muted/20 p-2.5 text-[11px] font-medium">
+                    {(selectedProject?.methodology.key === "AGILE"
+                      ? [
+                          "Product Backlog",
+                          "Sprint Planning",
+                          "Daily Build & Standup",
+                          "Sprint Review",
+                          "Retrospective ↻",
+                        ]
+                      : [
+                          "Requirements",
+                          "Design",
+                          "Implementation",
+                          "Testing & Evaluation",
+                          "Next Increment ↻",
+                        ]
+                    ).map((step, i, arr) => (
+                      <React.Fragment key={step}>
+                        <span className="rounded-md bg-card border border-border px-2.5 py-1">
+                          {step}
+                        </span>
+                        {i < arr.length - 1 && (
+                          <span className="text-muted-foreground">→</span>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {phases.map((ph, idx) => (
+                      <div
+                        key={ph.id}
+                        onClick={() => toggleExpand(ph.id)}
+                        className={cn(
+                          "relative rounded-lg border p-3.5 cursor-pointer transition-colors hover:border-primary/60",
+                          ph.status === "COMPLETED"
+                            ? "border-emerald-500/40 bg-emerald-500/5"
+                            : ph.status === "IN_PROGRESS"
+                              ? "border-primary bg-primary/5"
+                              : "border-border bg-card"
+                        )}
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
+                          <span>
+                            {selectedProject?.methodology.key === "AGILE"
+                              ? `Sprint ${ph.iterationNumber}`
+                              : `Iteration ${ph.iterationNumber}`}
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            #{idx + 1}
+                          </Badge>
+                        </div>
+                        <div className="text-xs font-semibold line-clamp-1">
+                          {ph.name}
+                        </div>
+                        <div className="mt-2 space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span>{ph.status.replace("_", " ")}</span>
+                            <span>{Math.round(ph.completionPercentage)}%</span>
+                          </div>
+                          <Progress
+                            value={ph.completionPercentage}
+                            className="h-1.5"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ) : (
+                /* Waterfall Cascading Stepper */
                 <div className="overflow-x-auto pb-2">
-                  <div className="flex items-center gap-2 min-w-max">
+                  <div className="flex items-start gap-2 min-w-max">
                     {phases.map((ph, idx) => {
                       const blocked = ph.dependencies.some(
                         (d) =>
@@ -328,8 +541,9 @@ export default function SDLCPage() {
                         <React.Fragment key={ph.id}>
                           <div
                             onClick={() => toggleExpand(ph.id)}
+                            style={{ marginTop: `${idx * 14}px` }}
                             className={cn(
-                              "w-48 rounded-lg border p-3 cursor-pointer transition-colors hover:border-primary/60",
+                              "w-44 rounded-lg border p-3 cursor-pointer transition-colors hover:border-primary/60",
                               ph.status === "COMPLETED"
                                 ? "border-emerald-500/40 bg-emerald-500/5"
                                 : ph.status === "IN_PROGRESS"
@@ -366,7 +580,12 @@ export default function SDLCPage() {
                             </div>
                           </div>
                           {idx < phases.length - 1 && (
-                            <div className="h-0.5 w-5 bg-border shrink-0" />
+                            <div
+                              style={{ marginTop: `${idx * 14 + 34}px` }}
+                              className="text-muted-foreground text-xs font-bold shrink-0"
+                            >
+                              ↘
+                            </div>
                           )}
                         </React.Fragment>
                       );
@@ -654,9 +873,10 @@ export default function SDLCPage() {
               Switch to {pendingModel?.label}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This will replace the current project&apos;s SDLC phases with the{" "}
-              <strong>{pendingModel?.label}</strong> lifecycle template.
-              Existing tasks and WBS items will remain in the project.
+              This switches the active SDLC view to the{" "}
+              <strong>{pendingModel?.label}</strong> lifecycle. Your previous
+              methodology&apos;s phases, approvals, and task progress are
+              preserved in PostgreSQL so you can switch back anytime.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

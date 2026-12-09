@@ -165,6 +165,7 @@ export async function POST(req: Request) {
         const phase = await tx.sDLCPhase.create({
           data: {
             projectId: created.id,
+            methodologyKey: template.key,
             name: pt.name,
             description: pt.description,
             orderIndex: pt.orderIndex,

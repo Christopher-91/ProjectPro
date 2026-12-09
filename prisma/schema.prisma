@@ -184,6 +184,7 @@ model ProjectMember {
 model SDLCPhase {
   id                   String            @id @default(cuid())
   projectId            String
+  methodologyKey       String            @default("WATERFALL")
   name                 String
   description          String?
   orderIndex           Int
@@ -206,7 +207,7 @@ model SDLCPhase {
   dependencies         PhaseDependency[] @relation("PhasePredecessors")
   dependents           PhaseDependency[] @relation("PhaseDependents")
 
-  @@index([projectId, orderIndex])
+  @@index([projectId, methodologyKey, orderIndex])
 }
 
 model PhaseDependency {

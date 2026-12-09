@@ -43,58 +43,64 @@ export async function GET(
     const { id } = await context.params;
     await requireProjectRole(id);
 
-    const [project, phases] = await Promise.all([
-      prisma.project.findUnique({
-        where: { id },
-        select: {
-          id: true,
-          name: true,
-          methodology: true,
-          members: {
-            include: {
-              user: { select: { id: true, name: true, jobTitle: true } },
-            },
+    const project = await prisma.project.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        methodology: true,
+        members: {
+          include: {
+            user: { select: { id: true, name: true, jobTitle: true } },
           },
         },
-      }),
-      prisma.sDLCPhase.findMany({
-        where: { projectId: id },
-        orderBy: { orderIndex: "asc" },
-        include: {
-          dependencies: {
-            include: {
-              predecessor: {
-                select: {
-                  id: true,
-                  name: true,
-                  status: true,
-                  approvalStatus: true,
-                  approvalGateRequired: true,
-                },
+      },
+    });
+
+    if (!project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+
+    const phases = await prisma.sDLCPhase.findMany({
+      where: {
+        projectId: id,
+        methodologyKey: project.methodology.key,
+      },
+      orderBy: { orderIndex: "asc" },
+      include: {
+        dependencies: {
+          include: {
+            predecessor: {
+              select: {
+                id: true,
+                name: true,
+                status: true,
+                approvalStatus: true,
+                approvalGateRequired: true,
               },
             },
           },
-          wbsNodes: {
-            select: {
-              id: true,
-              wbsCode: true,
-              title: true,
-              completionPercentage: true,
-            },
-          },
-          tasks: {
-            select: {
-              id: true,
-              title: true,
-              status: true,
-              priority: true,
-              completionPercentage: true,
-              assignee: { select: { id: true, name: true } },
-            },
+        },
+        wbsNodes: {
+          select: {
+            id: true,
+            wbsCode: true,
+            title: true,
+            completionPercentage: true,
           },
         },
-      }),
-    ]);
+        tasks: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            priority: true,
+            completionPercentage: true,
+            assignee: { select: { id: true, name: true } },
+          },
+        },
+      },
+    });
 
     return NextResponse.json({ project, phases });
   } catch (error) {
@@ -119,8 +125,16 @@ export async function POST(
       );
     }
 
+    const project = await prisma.project.findUnique({
+      where: { id },
+      include: { methodology: { select: { key: true } } },
+    });
+    if (!project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+
     const lastPhase = await prisma.sDLCPhase.findFirst({
-      where: { projectId: id },
+      where: { projectId: id, methodologyKey: project.methodology.key },
       orderBy: { orderIndex: "desc" },
     });
 
@@ -128,6 +142,7 @@ export async function POST(
       const created = await tx.sDLCPhase.create({
         data: {
           projectId: id,
+          methodologyKey: project.methodology.key,
           name: parsed.data.name.trim(),
           description: parsed.data.description?.trim() || null,
           orderIndex: (lastPhase?.orderIndex ?? 0) + 1,
@@ -333,55 +348,60 @@ export async function PUT(
         data: { methodologyId: methodology.id },
       });
 
-      // Remove old phases (tasks/milestones/wbs keep SetNull sdlcPhaseId)
-      await tx.sDLCPhase.deleteMany({ where: { projectId: id } });
+      // Preserve existing phases for all methodologies; only generate if none exist for target methodology
+      const existingCount = await tx.sDLCPhase.count({
+        where: { projectId: id, methodologyKey: template.key },
+      });
 
-      const totalDays = Math.max(
-        7,
-        Math.ceil(
-          (project.expectedEndDate.getTime() - project.startDate.getTime()) /
-            (1000 * 60 * 60 * 24)
-        )
-      );
-      const phaseSpan = Math.max(
-        1,
-        Math.floor(totalDays / template.phases.length)
-      );
-
-      let prevPhaseId: string | null = null;
-      for (let i = 0; i < template.phases.length; i++) {
-        const pt = template.phases[i];
-        const pStart = new Date(
-          project.startDate.getTime() + i * phaseSpan * 24 * 60 * 60 * 1000
+      if (existingCount === 0) {
+        const totalDays = Math.max(
+          7,
+          Math.ceil(
+            (project.expectedEndDate.getTime() - project.startDate.getTime()) /
+              (1000 * 60 * 60 * 24)
+          )
         );
-        const pEnd =
-          i === template.phases.length - 1
-            ? project.expectedEndDate
-            : new Date(
-                project.startDate.getTime() +
-                  (i + 1) * phaseSpan * 24 * 60 * 60 * 1000
-              );
+        const phaseSpan = Math.max(
+          1,
+          Math.floor(totalDays / template.phases.length)
+        );
 
-        const created = await tx.sDLCPhase.create({
-          data: {
-            projectId: id,
-            name: pt.name,
-            description: pt.description,
-            orderIndex: pt.orderIndex,
-            iterationNumber: pt.iterationNumber,
-            deliverables: pt.deliverables,
-            approvalGateRequired: pt.approvalGateRequired,
-            startDate: pStart,
-            endDate: pEnd,
-          },
-        });
+        let prevPhaseId: string | null = null;
+        for (let i = 0; i < template.phases.length; i++) {
+          const pt = template.phases[i];
+          const pStart = new Date(
+            project.startDate.getTime() + i * phaseSpan * 24 * 60 * 60 * 1000
+          );
+          const pEnd =
+            i === template.phases.length - 1
+              ? project.expectedEndDate
+              : new Date(
+                  project.startDate.getTime() +
+                    (i + 1) * phaseSpan * 24 * 60 * 60 * 1000
+                );
 
-        if (prevPhaseId && !template.isIterative) {
-          await tx.phaseDependency.create({
-            data: { phaseId: created.id, predecessorId: prevPhaseId },
+          const created = await tx.sDLCPhase.create({
+            data: {
+              projectId: id,
+              methodologyKey: template.key,
+              name: pt.name,
+              description: pt.description,
+              orderIndex: pt.orderIndex,
+              iterationNumber: pt.iterationNumber,
+              deliverables: pt.deliverables,
+              approvalGateRequired: pt.approvalGateRequired,
+              startDate: pStart,
+              endDate: pEnd,
+            },
           });
+
+          if (prevPhaseId && !template.isIterative) {
+            await tx.phaseDependency.create({
+              data: { phaseId: created.id, predecessorId: prevPhaseId },
+            });
+          }
+          prevPhaseId = created.id;
         }
-        prevPhaseId = created.id;
       }
 
       await recalculateProjectProgress(tx, id);
