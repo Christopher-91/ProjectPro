@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Edit2,
   Lock,
   Plus,
   RefreshCw,
@@ -88,6 +89,14 @@ export default function SDLCPage() {
   const [newDeliverables, setNewDeliverables] = useState("");
   const [switchingModel, setSwitchingModel] = useState(false);
 
+  const [editingPhase, setEditingPhase] = useState<SDLCPhaseItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editDeliverables, setEditDeliverables] = useState("");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editEndDate, setEditEndDate] = useState("");
+  const [editGateRequired, setEditGateRequired] = useState(false);
+
   const loadPhases = useCallback(async () => {
     if (!selectedProjectId) {
       setLoading(false);
@@ -158,6 +167,34 @@ export default function SDLCPage() {
     setNewDesc("");
     setNewDeliverables("");
     await loadPhases();
+  };
+
+  const openEditPhase = (ph: SDLCPhaseItem) => {
+    setEditingPhase(ph);
+    setEditName(ph.name);
+    setEditDesc(ph.description ?? "");
+    setEditDeliverables(ph.deliverables ?? "");
+    setEditStartDate(ph.startDate ? ph.startDate.split("T")[0] : "");
+    setEditEndDate(ph.endDate ? ph.endDate.split("T")[0] : "");
+    setEditGateRequired(ph.approvalGateRequired);
+  };
+
+  const handleSavePhaseEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPhase) return;
+    await updatePhase(
+      editingPhase.id,
+      {
+        name: editName.trim(),
+        description: editDesc.trim() || null,
+        deliverables: editDeliverables.trim() || null,
+        startDate: editStartDate || null,
+        endDate: editEndDate || null,
+        approvalGateRequired: editGateRequired,
+      },
+      `Updated "${editName.trim()}"`
+    );
+    setEditingPhase(null);
   };
 
   const handleSwitchModel = async (modelKey: string) => {
@@ -681,6 +718,14 @@ export default function SDLCPage() {
 
                       {isPM && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEditPhase(ph)}
+                          >
+                            <Edit2 className="mr-1.5 h-3.5 w-3.5" />
+                            Edit Phase
+                          </Button>
                           {ph.status === "NOT_STARTED" && (
                             <Button
                               size="sm"
@@ -842,6 +887,79 @@ export default function SDLCPage() {
                 Cancel
               </Button>
               <Button type="submit">Add Phase</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Phase Dialog */}
+      <Dialog
+        open={Boolean(editingPhase)}
+        onOpenChange={(open) => !open && setEditingPhase(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit SDLC Phase</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSavePhaseEdit} className="space-y-3">
+            <div className="space-y-1">
+              <Label>Phase Name</Label>
+              <Input
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Description</Label>
+              <Textarea
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Deliverables</Label>
+              <Input
+                value={editDeliverables}
+                onChange={(e) => setEditDeliverables(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Start Date</Label>
+                <Input
+                  type="date"
+                  value={editStartDate}
+                  onChange={(e) => setEditStartDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>End Date</Label>
+                <Input
+                  type="date"
+                  value={editEndDate}
+                  onChange={(e) => setEditEndDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editGateRequired}
+                onChange={(e) => setEditGateRequired(e.target.checked)}
+                className="rounded border-border"
+              />
+              Require Phase Approval Gate before next phase starts
+            </label>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingPhase(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Save Phase</Button>
             </DialogFooter>
           </form>
         </DialogContent>
