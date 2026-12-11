@@ -57,4 +57,3 @@ npm run build
 
 ## Academic Documentation
 See the [`docs/`](./docs) directory for the SRS, System Architecture, ERD, Use Case & Data Flow Mermaid diagrams, SDLC/WBS documentation, and Testing/Deployment guides.
-# ProjectPro
